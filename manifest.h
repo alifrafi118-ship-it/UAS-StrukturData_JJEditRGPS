@@ -1,7 +1,7 @@
 #ifndef MANIFEST_H
 #define MANIFEST_H
 
-#include "models.h"
+#include "model.h"
 #include <iostream>
 #include <vector>
 #include <string>
