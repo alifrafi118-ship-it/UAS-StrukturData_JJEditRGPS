@@ -11,8 +11,6 @@ const std::string& keyword);
 std::vector<Paket> cariBerdasarkanRentangBiaya(const std::vector<Paket>& data,
 int biayaMin, int biayaMax);
 
-void tampilkanHasilPencarian(const std::vector<Paket>& hasil);
-
-void menuPencarian(const std::vector<Paket>& data);
+void menuSearching();
 
 #endif
