@@ -4,43 +4,18 @@
 #include <vector>
 #include "models.h"
 #include "graf_distribusi.h"
+#include "hash_paket.h"
 
 using namespace std;
 
-void tambahPaket(const Paket &paket);
-Paket *cariPaketByID(int id);
-vector<Paket> ambilSemuaPaket();
 void menuSorting();
 void menuSearching();
 void menuManifest();
 
 #ifndef MODUL_ANGGOTA_LAIN_LENGKAP
 
-static vector<Paket> penyimpananSementara;
-
-void tambahPaket(const Paket &paket) {
-    penyimpananSementara.push_back(paket);
-}
-
-Paket *cariPaketByID(int id) {
-    for (size_t i = 0; i < penyimpananSementara.size(); i++) {
-        if (penyimpananSementara[i].id == id) {
-            return &penyimpananSementara[i];
-        }
-    }
-    return nullptr;
-}
-
-vector<Paket> ambilSemuaPaket() {
-    return penyimpananSementara;
-}
-
 void menuSorting() {
     cout << "[Placeholder] Modul Sorting belum tersedia." << endl;
-}
-
-void menuSearching() {
-    cout << "[Placeholder] Modul Searching belum tersedia." << endl;
 }
 
 void menuManifest() {
