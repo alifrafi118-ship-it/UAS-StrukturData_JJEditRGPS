@@ -1,5 +1,3 @@
-ini yang mana 
-
 #include "models.h"
 #include "sorting.h"
 #include "hash_paket.h"
