@@ -1,16 +1,24 @@
 #include "manifest.h"
+#include "graf_distribusi.h"
+#include <iostream>
+#include <iomanip>
+#include <limits>
 
-vector<Paket> manifestKurir;
-NodeRiwayat* hashTableRiwayat[HASH_SIZE];
+using namespace std;
+
+Paket* cariPaketByID(int id);
+
+static vector<Paket> manifestKurir;
+static NodeRiwayat* hashTableRiwayat[HASH_SIZE] = {nullptr};
 static int counterTransaksi = 1;
 
-void initHashTable() {
+void initHashTableRiwayat() {
     for (int i = 0; i < HASH_SIZE; i++) {
         hashTableRiwayat[i] = nullptr;
     }
 }
 
-void bersihkanHashTable() {
+void bersihkanHashTableRiwayat() {
     for (int i = 0; i < HASH_SIZE; i++) {
         NodeRiwayat* curr = hashTableRiwayat[i];
         while (curr != nullptr) {
@@ -22,48 +30,39 @@ void bersihkanHashTable() {
     }
 }
 
-// =========================================================================
-// PENGELOLAAN MANIFEST
-// =========================================================================
-
-void tambahPaketKeManifest(int idPaket, vector<Paket>& daftarMasterPaket) {
-    for (Paket& p : daftarMasterPaket) {
-        if (p.id == idPaket) {
-            if (p.sudahTerkirim) {
-                cout << "[GAGAL] Paket ID " << idPaket << " (" << p.namaBarang
-                     << ") sudah terkirim dan tidak bisa dimuat ulang.\n";
-                return;
-            }
-            if (p.dalamManifest) {
-                cout << "[GAGAL] Paket ID " << idPaket << " (" << p.namaBarang
-                     << ") sudah ada di dalam manifest.\n";
-                return;
-            }
-
-            p.dalamManifest = true;
-            manifestKurir.push_back(p);
-            cout << "[BERHASIL] Paket '" << p.namaBarang << "' (ID: " << p.id
-                 << ") ditambahkan ke manifest.\n";
-            return;
-        }
+void tambahPaketKeManifest(int idPaket) {
+    Paket* p = cariPaketByID(idPaket);
+    if (p == nullptr) {
+        cout << "[ERROR] Paket dengan ID " << idPaket << " tidak ditemukan.\n";
+        return;
+    }
+    if (p->sudahTerkirim) {
+        cout << "[GAGAL] Paket ID " << idPaket << " (" << p->namaBarang
+             << ") sudah terkirim dan tidak bisa dimuat ulang.\n";
+        return;
+    }
+    if (p->dalamManifest) {
+        cout << "[GAGAL] Paket ID " << idPaket << " (" << p->namaBarang
+             << ") sudah ada di dalam manifest.\n";
+        return;
     }
 
-    cout << "[ERROR] Paket dengan ID " << idPaket << " tidak ditemukan.\n";
+    p->dalamManifest = true;
+    manifestKurir.push_back(*p);
+    cout << "[BERHASIL] Paket '" << p->namaBarang << "' (ID: " << p->id
+         << ") ditambahkan ke manifest.\n";
 }
 
-void hapusPaketDariManifest(int idPaket, vector<Paket>& daftarMasterPaket) {
+void hapusPaketDariManifest(int idPaket) {
     for (auto it = manifestKurir.begin(); it != manifestKurir.end(); ++it) {
         if (it->id == idPaket) {
             cout << "[BERHASIL] Paket '" << it->namaBarang << "' (ID: " << idPaket
                  << ") dihapus dari manifest.\n";
             manifestKurir.erase(it);
 
-            // Sinkronkan status flag pada master paket
-            for (Paket& p : daftarMasterPaket) {
-                if (p.id == idPaket) {
-                    p.dalamManifest = false;
-                    break;
-                }
+            Paket* p = cariPaketByID(idPaket);
+            if (p != nullptr) {
+                p->dalamManifest = false;
             }
             return;
         }
@@ -104,11 +103,7 @@ void tampilkanManifest() {
     cout << "===================================================================\n";
 }
 
-// =========================================================================
-// PROSES PENGIRIMAN & HASH TABLE RIWAYAT TRANSAKSI
-// =========================================================================
-
-int hashFunction(const string& idTransaksi) {
+static int hashFunctionRiwayat(const string& idTransaksi) {
     unsigned long hash = 0;
     for (char c : idTransaksi) {
         hash = (hash * 31 + static_cast<unsigned char>(c)) % HASH_SIZE;
@@ -116,7 +111,7 @@ int hashFunction(const string& idTransaksi) {
     return static_cast<int>(hash);
 }
 
-void prosesPengiriman(int (*funcJarakTerpendek)(int), vector<Paket>& daftarMasterPaket) {
+void prosesPengiriman() {
     if (manifestKurir.empty()) {
         cout << "[PERINGATAN] Manifest kosong! Tambahkan paket terlebih dahulu.\n";
         return;
@@ -124,14 +119,20 @@ void prosesPengiriman(int (*funcJarakTerpendek)(int), vector<Paket>& daftarMaste
 
     int kotaTujuan;
     cout << "\nMasukkan Kota Tujuan (Titik 1 - " << JUMLAH_KOTA - 1 << "): ";
-    cin >> kotaTujuan;
+    if (!(cin >> kotaTujuan)) {
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        cout << "[ERROR] Input harus berupa angka!\n";
+        return;
+    }
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
     if (kotaTujuan < 1 || kotaTujuan >= JUMLAH_KOTA) {
         cout << "[ERROR] Kota tujuan tidak valid!\n";
         return;
     }
 
-    int jarak = funcJarakTerpendek(kotaTujuan);
+    int jarak = hitungShortestPath(kotaTujuan, false);
     if (jarak < 0) {
         cout << "[ERROR] Jarak ke titik " << kotaTujuan << " tidak tersedia / tidak terjangkau.\n";
         return;
@@ -156,23 +157,18 @@ void prosesPengiriman(int (*funcJarakTerpendek)(int), vector<Paket>& daftarMaste
     trx.jarakTempuh = jarak;
     trx.totalBiaya = totalBiaya;
 
-    // Perbarui status paket di daftar master menjadi sudah terkirim
     for (const Paket& dikirim : manifestKurir) {
-        for (Paket& master : daftarMasterPaket) {
-            if (master.id == dikirim.id) {
-                master.dalamManifest = false;
-                master.sudahTerkirim = true;
-                break;
-            }
+        Paket* master = cariPaketByID(dikirim.id);
+        if (master != nullptr) {
+            master->dalamManifest = false;
+            master->sudahTerkirim = true;
         }
     }
 
-    // Masukkan ke Hash Table (Separate Chaining)
-    int index = hashFunction(idTrx);
+    int index = hashFunctionRiwayat(idTrx);
     NodeRiwayat* nodeBaru = new NodeRiwayat{trx, hashTableRiwayat[index]};
     hashTableRiwayat[index] = nodeBaru;
 
-    // Kosongkan manifest aktif setelah dikirim
     manifestKurir.clear();
 
     cout << "\n=================== PENGIRIMAN BERHASIL DIPROSES ==================\n";
@@ -187,7 +183,7 @@ void prosesPengiriman(int (*funcJarakTerpendek)(int), vector<Paket>& daftarMaste
 }
 
 void cariRiwayatTransaksi(const string& idTransaksi) {
-    int index = hashFunction(idTransaksi);
+    int index = hashFunctionRiwayat(idTransaksi);
     NodeRiwayat* curr = hashTableRiwayat[index];
 
     while (curr != nullptr) {
@@ -221,27 +217,59 @@ void cariRiwayatTransaksi(const string& idTransaksi) {
     cout << "[INFO] Transaksi dengan ID '" << idTransaksi << "' tidak ditemukan.\n";
 }
 
-vector<Paket> getMasterDataPaket() {
-    return {
-        {101, "Laptop Kerja 14 Inch", "Elektronik", 45000, false, false},
-        {102, "Monitor LED 24 Inch", "Elektronik", 65000, false, false},
-        {103, "Keyboard Mechanical", "Elektronik", 25000, false, false},
-        {104, "Powerbank 20.000 mAh", "Elektronik", 20000, false, false},
-        {105, "Printer Inkjet", "Elektronik", 75000, false, false},
-        {106, "Berkas Kontrak Kerja", "Dokumen", 15000, false, false},
-        {107, "Ijazah & Transkrip", "Dokumen", 18000, false, false},
-        {108, "Sertifikat Tanah", "Dokumen", 22000, false, false},
-        {109, "Buku Katalog Produk", "Dokumen", 12000, false, false},
-        {110, "Dokumen Pajak Tahunan", "Dokumen", 16000, false, false},
-        {111, "Jaket Denim Tebal", "Pakaian", 28000, false, false},
-        {112, "Sepatu Lari Olahraga", "Pakaian", 32000, false, false},
-        {113, "Kemeja Batik Lengan Panjang", "Pakaian", 18000, false, false},
-        {114, "Tas Ransel Gunung", "Pakaian", 40000, false, false},
-        {115, "Kaos Polos (1 Lusin)", "Pakaian", 35000, false, false},
-        {116, "Kopi Biji Gayo 1 Kg", "Makanan", 24000, false, false},
-        {117, "Kue Kering Lebaran", "Makanan", 30000, false, false},
-        {118, "Madu Hutan Murni", "Makanan", 26000, false, false},
-        {119, "Keripik Pisang Cokelat", "Makanan", 14000, false, false},
-        {120, "Rendang Kemasan Vakum", "Makanan", 28000, false, false}
-    };
+void menuManifest() {
+    int pilihan;
+    do {
+        cout << "\n--- MENU MANIFEST KURIR & RIWAYAT TRANSAKSI ---\n";
+        cout << "1. Tambah Paket ke Manifest\n";
+        cout << "2. Hapus Paket dari Manifest\n";
+        cout << "3. Tampilkan Daftar Muatan (Manifest)\n";
+        cout << "4. Proses Pengiriman Kloter Ini\n";
+        cout << "5. Cari Riwayat Transaksi (ID Transaksi)\n";
+        cout << "0. Kembali ke Menu Utama\n";
+        cout << "Pilih sub-menu: ";
+
+        if (!(cin >> pilihan)) {
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            cout << "[ERROR] Input harus berupa angka.\n";
+            continue;
+        }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+
+        if (pilihan == 1) {
+            int id;
+            cout << "Masukkan ID Paket yang akan dimuat: ";
+            if (cin >> id) {
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                tambahPaketKeManifest(id);
+            } else {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                cout << "[ERROR] ID harus angka.\n";
+            }
+        } else if (pilihan == 2) {
+            int id;
+            cout << "Masukkan ID Paket yang akan dihapus dari manifest: ";
+            if (cin >> id) {
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                hapusPaketDariManifest(id);
+            } else {
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                cout << "[ERROR] ID harus angka.\n";
+            }
+        } else if (pilihan == 3) {
+            tampilkanManifest();
+        } else if (pilihan == 4) {
+            prosesPengiriman();
+        } else if (pilihan == 5) {
+            string idTrx;
+            cout << "Masukkan ID Transaksi (misal TRX-01): ";
+            getline(cin, idTrx);
+            cariRiwayatTransaksi(idTrx);
+        } else if (pilihan != 0) {
+            cout << "Pilihan tidak valid.\n";
+        }
+    } while (pilihan != 0);
 }
